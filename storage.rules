@@ -1,0 +1,20 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function papel() { return request.auth != null && request.auth.token.papel is string ? request.auth.token.papel : ''; }
+
+    // Fotos do mural: cada pessoa só envia na própria pasta, só imagem, até 6 MB (o app já comprime antes).
+    match /fotos/{uid}/{arquivo} {
+      allow read: if true;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.contentType.matches('image/.*') && request.resource.size < 6 * 1024 * 1024;
+      allow delete: if papel() in ['admin', 'moderador'];
+    }
+    // Artes trocadas pelo estúdio (selo do Campori etc.)
+    match /marcas/{arquivo} {
+      allow read: if true;
+      allow write: if papel() in ['admin', 'moderador'] && request.resource.size < 5 * 1024 * 1024;
+    }
+    match /{tudo=**} { allow read, write: if false; }
+  }
+}

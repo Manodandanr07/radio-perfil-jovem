@@ -1,0 +1,11 @@
+{
+  "projects": { "default": "SEU-PROJETO-ID" },
+  "targets": {
+    "SEU-PROJETO-ID": {
+      "hosting": {
+        "publico": ["SEU-PROJETO-ID"],
+        "estudio": ["NOME-DO-SITE-DO-ESTUDIO"]
+      }
+    }
+  }
+}

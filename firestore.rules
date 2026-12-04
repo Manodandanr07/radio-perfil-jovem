@@ -1,0 +1,115 @@
+rules_version = '2';
+// Regras de segurança do banco. É AQUI que mora a proteção de verdade:
+// mesmo quem fuçar o código do app não consegue fazer nada além do que está liberado abaixo.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function logado() { return request.auth != null; }
+    function papel() { return logado() && request.auth.token.papel is string ? request.auth.token.papel : ''; }
+    function equipe() { return papel() in ['admin', 'moderador', 'locutor']; }
+    function moderador() { return papel() in ['admin', 'moderador']; }
+    function dono(d) { return logado() && d.uid == request.auth.uid; }
+    function texto(v, max) { return v is string && v.size() <= max; }
+    function soCampos(lista) { return request.resource.data.keys().hasOnly(lista); }
+    function soMudou(lista) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(lista); }
+
+    // Limite de frequência: o documento só pode ser criado junto com a atualização de
+    // usuarios/{uid}.<campo> = agora, e só se o envio anterior foi há mais de `seg` segundos.
+    function dentroDoLimite(campo, seg) {
+      let caminho = /databases/$(database)/documents/usuarios/$(request.auth.uid);
+      return getAfter(caminho).data[campo] == request.time
+        && (!exists(caminho) || !(campo in get(caminho).data) || request.time > get(caminho).data[campo] + duration.value(seg, 's'));
+    }
+
+    match /usuarios/{uid} {
+      allow read: if logado() && request.auth.uid == uid;
+      allow create, update: if logado() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['ultimoEnvio', 'ultimaFoto'])
+        && (!('ultimoEnvio' in request.resource.data) || request.resource.data.ultimoEnvio == request.time || request.resource.data.ultimoEnvio == resource.data.ultimoEnvio)
+        && (!('ultimaFoto' in request.resource.data) || request.resource.data.ultimaFoto == request.time || request.resource.data.ultimaFoto == resource.data.ultimaFoto);
+    }
+
+    // Configuração geral: todos leem, só a equipe muda. config/instagram só o servidor escreve.
+    match /config/app { allow read: if true; allow write: if equipe(); }
+    match /config/instagram { allow read: if true; allow write: if false; }
+    match /privado/{doc=**} { allow read, write: if false; }
+
+    match /programacao/{id} { allow read: if true; allow write: if moderador(); }
+    match /musicas/{id} { allow read: if true; allow write: if moderador(); }
+
+    match /pedidos/{id} {
+      allow read: if resource.data.status in ['aprovado', 'tocou'] || dono(resource.data) || equipe();
+      allow create: if logado()
+        && soCampos(['uid', 'musicaId', 'titulo', 'artista', 'nome', 'clube', 'dedicatoria', 'status', 'votos', 'criadoEm', 'tocouEm'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pendente' && request.resource.data.votos == 1
+        && request.resource.data.criadoEm == request.time && request.resource.data.tocouEm == null
+        && texto(request.resource.data.titulo, 80) && request.resource.data.titulo.size() > 0
+        && texto(request.resource.data.artista, 60) && texto(request.resource.data.nome, 40)
+        && texto(request.resource.data.clube, 40) && texto(request.resource.data.dedicatoria, 200)
+        && (request.resource.data.musicaId == null || request.resource.data.musicaId is string)
+        && dentroDoLimite('ultimoEnvio', 30);
+      allow update: if equipe() && soMudou(['status', 'tocouEm', 'votos']);
+      allow delete: if moderador();
+
+      // Um voto ("Também quero") por pessoa. A contagem é feita pelo servidor.
+      match /votos/{uid} {
+        allow read: if logado() && request.auth.uid == uid;
+        allow create: if logado() && request.auth.uid == uid && soCampos(['em']) && request.resource.data.em == request.time;
+      }
+    }
+
+    match /recados/{id} {
+      allow read: if resource.data.status == 'lido' || dono(resource.data) || equipe();
+      allow create: if logado()
+        && soCampos(['uid', 'tipo', 'nome', 'clube', 'cidade', 'pais', 'texto', 'status', 'criadoEm', 'lidoEm'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pendente' && request.resource.data.criadoEm == request.time && request.resource.data.lidoEm == null
+        && request.resource.data.tipo in ['recado', 'oracao', 'aniversario', 'dedicatoria', 'achados']
+        && texto(request.resource.data.nome, 40) && request.resource.data.nome.size() > 0
+        && texto(request.resource.data.clube, 40) && texto(request.resource.data.cidade, 40) && texto(request.resource.data.pais, 30)
+        && texto(request.resource.data.texto, 400) && request.resource.data.texto.size() > 0
+        && dentroDoLimite('ultimoEnvio', 30);
+      allow update: if equipe() && soMudou(['status', 'lidoEm']);
+      allow delete: if moderador();
+    }
+
+    match /fotos/{id} {
+      allow read: if resource.data.status == 'aprovada' || dono(resource.data) || equipe();
+      allow create: if logado()
+        && soCampos(['uid', 'nome', 'instagram', 'legenda', 'url', 'caminho', 'status', 'criadoEm'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pendente' && request.resource.data.criadoEm == request.time
+        && request.resource.data.caminho.matches('fotos/' + request.auth.uid + '/.*')
+        && texto(request.resource.data.nome, 40) && texto(request.resource.data.instagram, 30) && texto(request.resource.data.legenda, 140)
+        && texto(request.resource.data.url, 600)
+        && dentroDoLimite('ultimaFoto', 4);
+      allow update: if moderador() && soMudou(['status']);
+      allow delete: if moderador();
+    }
+
+    match /sorteios/{sid} {
+      allow read: if resource.data.status in ['aberto', 'encerrado'] || equipe();
+      allow create, update: if moderador() || (equipe() && soMudou(['ganhador']));
+      allow delete: if papel() == 'admin';
+
+      // Inscrição: o documento tem o id = uid da pessoa (uma por concurso).
+      // A pessoa não consegue se marcar como ganhadora nem "confirmar" o próprio comentário.
+      match /participacoes/{uid} {
+        allow read: if (logado() && request.auth.uid == uid) || equipe();
+        allow create: if logado() && request.auth.uid == uid
+          && get(/databases/$(database)/documents/sorteios/$(sid)).data.status == 'aberto'
+          && soCampos(['uid', 'sorteioId', 'nome', 'clube', 'instagram', 'semInstagram', 'checks', 'comentarioConfirmado', 'codigo', 'status', 'premioRetirado', 'criadoEm'])
+          && request.resource.data.uid == uid && request.resource.data.sorteioId == sid
+          && request.resource.data.status == 'inscrito' && request.resource.data.premioRetirado == false
+          && request.resource.data.comentarioConfirmado == false && request.resource.data.criadoEm == request.time
+          && texto(request.resource.data.nome, 40) && request.resource.data.nome.size() > 0
+          && texto(request.resource.data.clube, 40) && texto(request.resource.data.instagram, 30)
+          && request.resource.data.codigo is string && request.resource.data.codigo.size() >= 12
+          && request.resource.data.semInstagram is bool;
+        allow update: if equipe() && soMudou(['status', 'premioRetirado']);
+        allow delete: if moderador();
+      }
+    }
+  }
+}

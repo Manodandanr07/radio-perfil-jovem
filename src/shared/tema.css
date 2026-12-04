@@ -1,0 +1,58 @@
+@import '@fontsource-variable/archivo/wdth.css';
+@import '@fontsource-variable/instrument-sans/wdth.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Modo claro */
+:root {
+  --fundo: 246 244 241;
+  --superficie: 255 255 255;
+  --elevado: 236 233 228;
+  --linha: 220 215 208;
+  --tinta: 14 14 14;
+  --suave: 98 93 88;
+  color-scheme: light;
+}
+/* Modo escuro (padrão) */
+.dark {
+  --fundo: 10 10 10;
+  --superficie: 20 20 19;
+  --elevado: 30 30 29;
+  --linha: 44 43 41;
+  --tinta: 246 244 240;
+  --suave: 163 158 151;
+  color-scheme: dark;
+}
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; }
+  body { @apply bg-fundo font-sans text-tinta antialiased; overflow-x: clip; }
+  h1, h2, h3 { @apply font-display; font-stretch: 112%; }
+  :focus-visible { outline: 2px solid #FF9F1C; outline-offset: 2px; }
+  input, textarea, select { font-size: 16px; } /* evita zoom no iPhone */
+}
+
+@layer components {
+  .titulo-xl { @apply font-display text-[2.1rem] font-black uppercase leading-[0.92] tracking-tight; font-stretch: 125%; }
+  .rotulo { @apply text-[11px] font-bold uppercase tracking-[0.14em] text-suave; }
+  .cartao { @apply rounded-2xl border border-linha bg-superficie; }
+  .campo { @apply w-full rounded-xl border border-linha bg-superficie px-4 py-3 text-tinta placeholder:text-suave/70 focus:border-ambar focus:outline-none; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 font-display font-bold transition active:scale-[0.98] disabled:opacity-50; font-stretch: 110%; }
+  .btn-primario { @apply btn bg-radio text-white hover:bg-radio-escuro; }
+  .btn-sol { @apply btn bg-sol text-[#141414] hover:brightness-95; }
+  .btn-fantasma { @apply btn border border-linha bg-transparent text-tinta hover:bg-elevado; }
+}
+
+/* Logo da Catau alternando símbolo e logo completo */
+@keyframes catau-troca { 0%, 42% { opacity: 1 } 50%, 92% { opacity: 0 } 100% { opacity: 1 } }
+.catau-a { animation: catau-troca 9s ease-in-out infinite; }
+.catau-b { animation: catau-troca 9s ease-in-out infinite; animation-delay: -4.5s; }
+@keyframes gira { to { transform: rotate(360deg) } }
+.logo-gira { animation: gira 14s linear infinite; }
+@keyframes pulso { 0%, 100% { opacity: 1 } 50% { opacity: .35 } }
+.pulso { animation: pulso 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .catau-a, .catau-b, .logo-gira, .pulso { animation: none; }
+  .catau-b { opacity: 0; }
+}
