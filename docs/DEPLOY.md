@@ -99,13 +99,13 @@ Isso cria o `.firebaserc`. Ele também fica fora do GitHub; veja o modelo em `.f
    ADMIN_INICIAL=seuemail@exemplo.com
    ```
 
-No primeiro login no estúdio, esse e-mail vira **admin** sozinho. Depois, em **Moderação → Equipe**, você dá acesso aos outros. Para isso, crie a conta deles em Authentication antes.
+No primeiro login no estúdio, esse e-mail vira **admin** sozinho. Depois, em **Moderação → Equipe**, clique em **Gerar link compartilhável**: escolha o papel, por quanto tempo o link vale e quantas pessoas podem usar. Mande o link (ou o QR code) pelo WhatsApp. A pessoa abre, cria a própria senha e já entra. Nessa mesma tela você muda ou remove o acesso de alguém.
 
 | Papel | Pode |
 |---|---|
 | **admin** | tudo, inclusive equipe e tokens do Instagram |
-| **moderador** | aprovar recados, músicas e fotos; concursos; ao vivo; marcas |
-| **locutor** | só a área "No ar" (ler recados, tocar músicas, chamar no concurso) |
+| **moderador** | aprovar recados e fotos; concursos; telão; transmissão; marcas |
+| **locutor** | só a área "No ar" (ler recados e músicas indicadas, chamar no concurso) |
 
 ## 6. Publicar
 
@@ -133,9 +133,9 @@ firebase deploy --only hosting:publico
 firebase deploy --only firestore:rules,storage
 ```
 
-## 7. Transmissão (aba "Ao vivo")
+## 7. Transmissão
 
-No estúdio, em **Moderação → Ao vivo**, escolha o modo:
+No estúdio, em **Moderação → Transmissão**, escolha o modo. O vídeo aparece no topo da página inicial do app:
 
 ### Só áudio (mais leve, recomendado no acampamento)
 
@@ -148,7 +148,19 @@ No estúdio, em **Moderação → Ao vivo**, escolha o modo:
 1. Faça a live no YouTube (OBS ou celular).
 2. Cole no estúdio o link da live. O site mostra o vídeo embutido.
 
-Use **"Desligado"** quando a rádio não estiver transmitindo. A aba mostra a programação.
+Use **"Fora do ar"** quando a rádio não estiver transmitindo. O cartão do topo fica pequeno e mostra o texto de "próxima transmissão" (ex.: "Hoje às 14h").
+
+## Quiz relâmpago
+
+1. Em **Moderação → Concursos**, crie um concurso no modelo **Quiz relâmpago**.
+2. Escreva as perguntas (até 4 opções, marque a certa). As respostas certas ficam guardadas só no servidor.
+3. Defina quantas perguntas cada pessoa recebe, os segundos por pergunta, o mínimo de acertos e quantos vão para a pergunta de ouro.
+4. Publique e use **Abrir por N minutos**. Quem sair da aba ou da página durante o quiz é desclassificado e não entra de novo.
+5. Na tela **No ar**, chame os primeiros do ranking para a pergunta de ouro.
+
+## Telão
+
+Em **Moderação → Telão** você controla o que aparece na TV: o palco (fotos, recados, mensagem ou rodízio), o tempo de cada slide, quais fotos passam (todas ou só as marcadas com estrela em Fotos) e os blocos laterais. Tudo muda na hora, e a prévia mostra o resultado.
 
 ## 8. Instagram
 
@@ -156,8 +168,9 @@ Siga o **docs/INSTAGRAM-META.md**.
 
 ## Conferência final
 
-- [ ] Abrir o site público no celular, mandar um recado e pedir uma música.
+- [ ] Abrir o site público no celular, mandar um recado com uma música indicada e uma foto.
 - [ ] Entrar no estúdio, aprovar o recado e ver o recado aparecer em "No ar".
 - [ ] Criar um concurso de teste, se inscrever pelo celular e ler o QR no **Scanner**.
-- [ ] Abrir o **Telão** numa TV (tela cheia, F11).
+- [ ] Abrir o **Telão** numa TV (tela cheia, F11) e mudar algo em Moderação → Telão.
+- [ ] Fazer um quiz de teste pelo celular e trocar de aba no meio (deve fechar).
 - [ ] Conferir que o link do estúdio **não** aparece em nenhum lugar do site público.

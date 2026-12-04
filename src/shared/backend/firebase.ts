@@ -10,7 +10,8 @@ import {
 import { deleteObject, getDownloadURL, getStorage, ref, uploadBytes } from 'firebase/storage'
 import { getFunctions, httpsCallable } from 'firebase/functions'
 import { CONFIG_PADRAO } from '../tipos'
-import type { ConfigApp, Foto, InstagramPublico, ItemProgramacao, Musica, Papel, Participacao, Pedido, Recado, Sorteio } from '../tipos'
+import { QUIZ_PADRAO } from '../tipos'
+import type { ConfigApp, Convite, EstadoQuiz, Foto, InstagramPublico, Papel, Participacao, PerguntaQuiz, Recado, ResultadoQuiz, Sorteio } from '../tipos'
 import { codigoAleatorio, lerQr, mesclar, type Backend, type Cancelar } from './contrato'
 
 const env = import.meta.env
@@ -38,7 +39,7 @@ function criar(): Backend {
   const ms = (v: unknown) => (v instanceof Timestamp ? v.toMillis() : (v as number | null) ?? null)
   function ler<T>(id: string, d: DocumentData): T {
     const o: Record<string, unknown> = { id, ...d }
-    for (const k of ['criadoEm', 'tocouEm', 'lidoEm', 'em', 'desde', 'atualizadoEm']) if (k in o) o[k] = ms(o[k])
+    for (const k of ['criadoEm', 'lidoEm', 'em', 'atualizadoEm', 'finalizadoEm', 'expiraEm']) if (k in o) o[k] = ms(o[k])
     return o as T
   }
   const lista = <T>(q: Query, cb: (v: T[]) => void, onErro?: (e: Error) => void): Cancelar =>
@@ -104,6 +105,20 @@ function criar(): Backend {
     },
     sairEquipe: () => signOut(auth),
     async definirPapel(email, papel) { await chamar<{ email: string; papel: Papel | null }, unknown>('definirPapel')({ email, papel }) },
+    async criarConvite(papel, horas, maxUsos) {
+      const c = { papel, criadoEm: Date.now(), expiraEm: Date.now() + horas * 3600_000, maxUsos, usos: 0, criadoPor: auth.currentUser?.email ?? '' }
+      const token = codigoAleatorio(24)
+      await setDoc(doc(db, 'convites', token), c)
+      return { id: token, ...c }
+    },
+    observarConvites: (cb) => lista<Convite>(query(collection(db, 'convites'), limit(50)),
+      (v) => cb(v.filter((c) => c.expiraEm > Date.now() && c.usos < c.maxUsos).sort((a, b) => b.criadoEm - a.criadoEm))),
+    revogarConvite: (id) => deleteDoc(doc(db, 'convites', id)),
+    async aceitarConvite(token, dados) {
+      await chamar<{ token: string; nome: string; email: string; senha: string }, unknown>('aceitarConvite')({ token, ...dados })
+      await signInWithEmailAndPassword(auth, dados.email, dados.senha)
+      await auth.currentUser?.getIdToken(true)
+    },
 
     observarConfig(cb) {
       return onSnapshot(doc(db, 'config', 'app'), (s) => cb(mesclar(CONFIG_PADRAO, s.exists() ? ler<ConfigApp>('app', s.data()) : {})),
@@ -121,30 +136,6 @@ function criar(): Backend {
       return getDownloadURL(r)
     },
 
-    observarCatalogo: (cb) => lista<Musica>(query(collection(db, 'musicas'), orderBy('titulo')), cb),
-    async importarCatalogo(itens) {
-      for (let i = 0; i < itens.length; i += 400) {
-        const b = writeBatch(db)
-        itens.slice(i, i + 400).forEach((m) => b.set(doc(collection(db, 'musicas')), m))
-        await b.commit()
-      }
-      return itens.length
-    },
-    removerMusica: (id) => deleteDoc(doc(db, 'musicas', id)),
-    criarPedido: (p) => criarComLimite('pedidos', { ...p, status: 'pendente', votos: 1, tocouEm: null }),
-    async votarPedido(id) {
-      const u = await uid()
-      await setDoc(doc(db, 'pedidos', id, 'votos', u), { em: serverTimestamp() })
-    },
-    observarFila: (cb) => lista<Pedido>(query(collection(db, 'pedidos'), where('status', '==', 'aprovado'), limit(100)),
-      (v) => cb(v.sort((a, b) => b.votos - a.votos || a.criadoEm - b.criadoEm))),
-    observarTocadas: (cb) => lista<Pedido>(query(collection(db, 'pedidos'), where('status', '==', 'tocou'), orderBy('tocouEm', 'desc'), limit(10)), cb),
-    observarMeusPedidos: (cb) => comUid((u) => lista<Pedido>(query(collection(db, 'pedidos'), where('uid', '==', u), limit(30)),
-      (v) => cb(v.sort((a, b) => b.criadoEm - a.criadoEm)))),
-    observarPedidosEquipe: (cb) => lista<Pedido>(query(collection(db, 'pedidos'), where('status', 'in', ['pendente', 'aprovado']), limit(300)),
-      (v) => cb(v.sort((a, b) => b.criadoEm - a.criadoEm))),
-    atualizarPedido: (id, patch) => updateDoc(doc(db, 'pedidos', id), { ...patch, ...(patch.status === 'tocou' ? { tocouEm: serverTimestamp() } : {}) }),
-
     criarRecado: (r) => criarComLimite('recados', { ...r, status: 'pendente', lidoEm: null }),
     observarMeusRecados: (cb) => comUid((u) => lista<Recado>(query(collection(db, 'recados'), where('uid', '==', u), limit(30)),
       (v) => cb(v.sort((a, b) => b.criadoEm - a.criadoEm)))),
@@ -158,9 +149,11 @@ function criar(): Backend {
       const caminho = `fotos/${u}/${Date.now()}_${codigoAleatorio(6)}.jpg`
       const r = ref(storage, caminho)
       await uploadBytes(r, await comprimir(arquivo), { contentType: 'image/jpeg' })
-      await criarComLimite('fotos', { ...dados, url: await getDownloadURL(r), caminho, status: 'pendente' }, 'ultimaFoto')
+      await criarComLimite('fotos', { ...dados, url: await getDownloadURL(r), caminho, status: 'pendente', naTela: false }, 'ultimaFoto')
     },
     observarFotosAprovadas: (cb) => lista<Foto>(query(collection(db, 'fotos'), where('status', '==', 'aprovada'), orderBy('criadoEm', 'desc'), limit(60)), cb),
+    observarMinhasFotos: (cb) => comUid((u) => lista<Foto>(query(collection(db, 'fotos'), where('uid', '==', u), limit(40)),
+      (v) => cb(v.sort((a, b) => b.criadoEm - a.criadoEm)))),
     observarFotosEquipe: (cb) => lista<Foto>(query(collection(db, 'fotos'), orderBy('criadoEm', 'desc'), limit(200)),
       (v) => cb(v.filter((f) => f.status !== 'recusada'))),
     atualizarFoto: (id, patch) => updateDoc(doc(db, 'fotos', id), patch),
@@ -179,15 +172,22 @@ function criar(): Backend {
       if (id) { await updateDoc(doc(db, 'sorteios', id), resto); return id }
       const r = doc(collection(db, 'sorteios'))
       await setDoc(r, {
-        titulo: '', premio: '', descricao: '', pergunta: '', regulamento: '', status: 'rascunho',
-        exigeRadio: true, exigeCatau: true, exigeCurtirComentar: true, ganhador: null, ...resto, criadoEm: serverTimestamp(),
+        modelo: 'pergunta-ouro', titulo: '', premio: '', descricao: '', pergunta: '', tema: '', regulamento: '', status: 'rascunho',
+        exigeRadio: true, exigeCatau: true, exigeCurtirComentar: true, quiz: QUIZ_PADRAO, ganhador: null, ...resto, criadoEm: serverTimestamp(),
       })
       return r.id
     },
-    async participar(sid, dados) {
+    async participar(sid, dados, foto) {
       const u = await uid()
+      let fotoUrl = '', fotoCaminho = ''
+      if (foto) {
+        fotoCaminho = `fotos/${u}/concurso_${sid}_${codigoAleatorio(6)}.jpg`
+        const r = ref(storage, fotoCaminho)
+        await uploadBytes(r, await comprimir(foto), { contentType: 'image/jpeg' })
+        fotoUrl = await getDownloadURL(r)
+      }
       await setDoc(participacaoRef(sid, u), {
-        ...dados, uid: u, sorteioId: sid, codigo: codigoAleatorio(), status: 'inscrito', premioRetirado: false,
+        ...dados, fotoUrl, fotoCaminho, uid: u, sorteioId: sid, codigo: codigoAleatorio(), status: 'inscrito', premioRetirado: false,
         comentarioConfirmado: false, criadoEm: serverTimestamp(),
       })
     },
@@ -214,13 +214,18 @@ function criar(): Backend {
       return { sorteio: ler<Sorteio>(s.id, s.data()), participacao: ler<Participacao>(p.id, p.data()) }
     },
 
-    observarProgramacao: (cb) => lista<ItemProgramacao>(query(collection(db, 'programacao'), limit(200)),
-      (v) => cb(v.sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora)))),
-    async salvarItemProgramacao(i) {
-      const { id, ...resto } = i
-      await setDoc(id ? doc(db, 'programacao', id) : doc(collection(db, 'programacao')), resto, { merge: true })
+    async lerPerguntasQuiz(sid) {
+      const s = await getDoc(doc(db, 'sorteios', sid, 'privado', 'quiz'))
+      return (s.exists() ? s.get('perguntas') : []) as PerguntaQuiz[]
     },
-    removerItemProgramacao: (id) => deleteDoc(doc(db, 'programacao', id)),
+    salvarPerguntasQuiz: (sid, perguntas) => setDoc(doc(db, 'sorteios', sid, 'privado', 'quiz'), { perguntas }),
+    iniciarQuiz: (sid) => chamar<{ sorteioId: string }, EstadoQuiz>('iniciarQuiz')({ sorteioId: sid }),
+    responderQuiz: (sid, opcao) => chamar<{ sorteioId: string; opcao: number | null }, EstadoQuiz>('responderQuiz')({ sorteioId: sid, opcao }),
+    abandonarQuiz(sid) { chamar('abandonarQuiz')({ sorteioId: sid }).catch(() => undefined) },
+    observarRanking: (sid, cb) => lista<ResultadoQuiz>(query(collection(db, 'sorteios', sid, 'ranking'), orderBy('acertos', 'desc'), limit(300)),
+      (v) => cb(v.map((r) => ({ ...r, uid: (r as unknown as { id: string }).id })))),
+    observarMeuResultado: (sid, cb) => comUid((u) => onSnapshot(doc(db, 'sorteios', sid, 'ranking', u),
+      (s) => cb(s.exists() ? { ...ler<ResultadoQuiz>(u, s.data()), uid: u } : null), () => cb(null))),
   }
 }
 

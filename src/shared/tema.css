@@ -4,22 +4,22 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Modo claro */
+/* Modo claro (padrão de dia) */
 :root {
-  --fundo: 246 244 241;
+  --fundo: 247 245 242;
   --superficie: 255 255 255;
-  --elevado: 236 233 228;
-  --linha: 220 215 208;
+  --elevado: 238 235 230;
+  --linha: 222 217 210;
   --tinta: 14 14 14;
   --suave: 98 93 88;
   color-scheme: light;
 }
-/* Modo escuro (padrão) */
+/* Modo escuro (automático a partir das 18h) */
 .dark {
-  --fundo: 10 10 10;
-  --superficie: 20 20 19;
-  --elevado: 30 30 29;
-  --linha: 44 43 41;
+  --fundo: 11 11 12;
+  --superficie: 21 21 20;
+  --elevado: 31 31 30;
+  --linha: 45 44 42;
   --tinta: 246 244 240;
   --suave: 163 158 151;
   color-scheme: dark;
@@ -42,17 +42,26 @@
   .btn-primario { @apply btn bg-radio text-white hover:bg-radio-escuro; }
   .btn-sol { @apply btn bg-sol text-[#141414] hover:brightness-95; }
   .btn-fantasma { @apply btn border border-linha bg-transparent text-tinta hover:bg-elevado; }
+
+  .cabecalho { @apply border-b border-linha/60 bg-fundo/90 backdrop-blur-md; }
+  .barra-abas { @apply rounded-2xl border border-linha bg-fundo/95 px-1 shadow-lg backdrop-blur-md; }
+  .palco { }
+
+  /* Atalhos da página inicial: coloridos no claro, neutros no escuro. */
+  .atalho { @apply flex min-h-[140px] flex-col justify-between gap-4 rounded-3xl p-4 transition active:scale-[0.99]; }
+  .atalho-icone { @apply grid h-10 w-10 place-items-center rounded-xl bg-black/15; }
+  .atalho-titulo { @apply block font-display text-[17px] font-black leading-tight; font-stretch: 110%; }
+  .atalho-sub { @apply mt-1 block text-xs leading-snug opacity-80; }
+  .dark .atalho { @apply border border-linha bg-superficie text-tinta hover:border-suave/50; }
+  .dark .atalho-icone { @apply bg-elevado; }
 }
 
-/* Logo da Catau alternando símbolo e logo completo */
-@keyframes catau-troca { 0%, 42% { opacity: 1 } 50%, 92% { opacity: 0 } 100% { opacity: 1 } }
-.catau-a { animation: catau-troca 9s ease-in-out infinite; }
-.catau-b { animation: catau-troca 9s ease-in-out infinite; animation-delay: -4.5s; }
 @keyframes gira { to { transform: rotate(360deg) } }
 .logo-gira { animation: gira 14s linear infinite; }
 @keyframes pulso { 0%, 100% { opacity: 1 } 50% { opacity: .35 } }
 .pulso { animation: pulso 1.4s ease-in-out infinite; }
+@keyframes telao-entra { from { opacity: 0; transform: scale(1.015) } to { opacity: 1; transform: none } }
+.telao-entra { animation: telao-entra .8s cubic-bezier(.2, .7, .2, 1) both; }
 @media (prefers-reduced-motion: reduce) {
-  .catau-a, .catau-b, .logo-gira, .pulso { animation: none; }
-  .catau-b { opacity: 0; }
+  .logo-gira, .pulso, .telao-entra { animation: none; }
 }

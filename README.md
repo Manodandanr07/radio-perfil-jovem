@@ -5,18 +5,18 @@ App da rádio interna do Campori. Apresentado por **Catau Camping**.
 O projeto tem dois sites:
 
 - **Público** (`src/publico`), para os ouvintes:
-  - ao vivo (áudio ou YouTube) e programação;
-  - pedido de música com "também quero";
-  - recados, orações, aniversários e achados e perdidos;
-  - envio de fotos;
-  - **concursos culturais** com QR code;
+  - transmissão do YouTube no topo da página inicial (cartão menor quando a rádio está fora do ar);
+  - recados, orações, aniversários e achados e perdidos, com a opção de **indicar uma música** (título e artista livres, com link para conferir no YouTube);
+  - envio de fotos com nome, clube, cidade e país;
+  - **Mural do Campori**: todas as fotos aprovadas e as suas;
+  - **concursos** em quatro modelos: pergunta de ouro, **quiz relâmpago** (tempo por pergunta, ranking por acertos e velocidade, fecha se a pessoa sair da página), melhor foto e melhor frase;
   - meta coletiva de seguidores.
 
-  É um app instalável (PWA), em português e espanhol, com tema escuro e claro.
+  É um app instalável (PWA), em português e espanhol. O tema é automático: claro de dia, escuro a partir das 18h. A pessoa pode fixar claro ou escuro.
 - **Estúdio** (`src/estudio`), com endereço separado e login. É usado pela equipe e tem duas áreas:
   - **No ar**: para o tablet de quem está falando. Pouca coisa na tela, letra grande, as mesmas ações.
-  - **Moderação**: o controle completo de recados, músicas, fotos, concursos, ao vivo, Instagram e meta, avisos, marcas do Campori e equipe.
-  - Também tem o **Scanner** de QR e o **Telão**.
+  - **Moderação**: recados e músicas indicadas, fotos, concursos (com editor de perguntas do quiz), **controle do telão**, transmissão, Instagram e meta, aviso no app, marcas do Campori e equipe (com **link de convite e QR code**).
+  - Também tem o **Scanner** de QR e o **Telão** (modular: fotos, recados, mensagem, concurso, meta, QR, patrocinador).
 
 ## Rodar no computador
 
@@ -44,7 +44,7 @@ Sem `.env`, tudo roda em **modo demonstração**: dados de exemplo salvos no nav
 src/shared/      tema, tipos, backend (Firebase ou demo), marcas e componentes comuns
 src/publico/     app do ouvinte
 src/estudio/     app da equipe (não entra no pacote público)
-functions/       servidor: sorteio, papéis da equipe, Instagram, votos, filtro de palavrões
+functions/       servidor: sorteio, quiz, convites, papéis da equipe, Instagram, filtro de palavrões
 firestore.rules  quem pode ler e escrever o quê (a segurança de verdade mora aqui)
 ```
 

@@ -1,6 +1,6 @@
 // Funções que rodam no servidor (Google Cloud, região São Paulo).
 // Tudo que não pode ficar no celular do usuário fica aqui: sorteio, papéis da equipe,
-// tokens do Instagram, contagem de votos e filtro de palavrões.
+// tokens do Instagram, quiz (com a resposta certa guardada só aqui), convites e filtro de palavrões.
 import { randomInt } from 'node:crypto'
 import { initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
@@ -72,9 +72,144 @@ export const chamarCandidato = onCall<{ sorteioId: string }>(async (req) => {
   })
 })
 
-// ---------------------------------------------------------------- Votos ("Também quero")
-export const contarVoto = onDocumentCreated('pedidos/{pid}/votos/{uid}', async (ev) => {
-  await db.collection('pedidos').doc(ev.params.pid).update({ votos: FieldValue.increment(1) }).catch((e) => logger.warn('voto sem pedido', e))
+// ---------------------------------------------------------------- Convites para a equipe
+/** Quem abre o link de convite cria a própria conta e já entra com o papel do convite. */
+export const aceitarConvite = onCall<{ token: string; nome: string; email: string; senha: string }>(async (req) => {
+  const token = String(req.data?.token ?? '')
+  const nome = String(req.data?.nome ?? '').trim().slice(0, 40)
+  const email = String(req.data?.email ?? '').trim().toLowerCase()
+  const senha = String(req.data?.senha ?? '')
+  if (!/^[\w-]{12,64}$/.test(token)) throw new HttpsError('invalid-argument', 'Link de convite inválido.')
+  if (!email.includes('@') || senha.length < 8 || !nome) throw new HttpsError('invalid-argument', 'Preencha nome, e-mail e uma senha de pelo menos 8 caracteres.')
+  const ref = db.collection('convites').doc(token)
+  // Reserva um uso do convite (transação: dois cliques ao mesmo tempo não passam do limite).
+  const papel = await db.runTransaction(async (tx) => {
+    const c = await tx.get(ref)
+    if (!c.exists) throw new HttpsError('not-found', 'Este convite não existe ou foi cancelado.')
+    if (Number(c.get('expiraEm')) < Date.now()) throw new HttpsError('failed-precondition', 'Este convite venceu. Peça um link novo.')
+    if (Number(c.get('usos')) >= Number(c.get('maxUsos'))) throw new HttpsError('failed-precondition', 'Este convite já foi usado.')
+    const p = c.get('papel') as Papel
+    if (!PAPEIS.includes(p)) throw new HttpsError('failed-precondition', 'Convite inválido.')
+    tx.update(ref, { usos: FieldValue.increment(1) })
+    return p
+  })
+  let user
+  try {
+    const existente = await getAuth().getUserByEmail(email).catch(() => null)
+    if (existente) throw new HttpsError('already-exists', 'Já existe uma conta com esse e-mail. Peça para um administrador mudar o seu papel.')
+    user = await getAuth().createUser({ email, password: senha, displayName: nome })
+  } catch (e) {
+    await ref.update({ usos: FieldValue.increment(-1) }).catch(() => undefined) // devolve o uso
+    if (e instanceof HttpsError) throw e
+    throw new HttpsError('invalid-argument', 'Não foi possível criar a conta com esses dados.')
+  }
+  await getAuth().setCustomUserClaims(user.uid, { papel })
+  await db.collection('privado').doc('auditoria').collection('eventos').add({
+    acao: 'aceitarConvite', alvo: email, papel, convite: token.slice(0, 6), em: FieldValue.serverTimestamp(),
+  })
+  return { ok: true }
+})
+
+// ---------------------------------------------------------------- Quiz
+// As respostas certas ficam em sorteios/{sid}/privado/quiz (o app do público não lê).
+// A tentativa de cada pessoa fica em sorteios/{sid}/tentativas/{uid} (só o servidor lê e escreve).
+// O resultado público vai para sorteios/{sid}/ranking/{uid}.
+const FOLGA_MS = 4000 // folga para a internet; passou disso, a pergunta é perdida e o quiz fecha
+interface Pergunta { texto: string; opcoes: string[]; correta: number }
+interface Tentativa { ordem: number[]; indice: number; acertos: number; iniciadoEm: number; servidaEm: number; andamento: boolean }
+type Motivo = 'concluiu' | 'saiu' | 'tempo'
+
+function exigirLogin(req: CallableRequest) {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Entre no app primeiro.')
+  return req.auth.uid
+}
+
+async function finalizarQuiz(sid: string, uid: string, tv: Tentativa, motivo: Motivo) {
+  const s = db.collection('sorteios').doc(sid)
+  const p = await s.collection('participacoes').doc(uid).get()
+  const fim = Date.now()
+  const r = { nome: p.get('nome') ?? '', clube: p.get('clube') ?? '', acertos: tv.acertos, total: tv.ordem.length, tempoMs: fim - tv.iniciadoEm, motivo, finalizadoEm: fim }
+  const b = db.batch()
+  b.set(s.collection('tentativas').doc(uid), { ...tv, andamento: false })
+  b.set(s.collection('ranking').doc(uid), r)
+  await b.commit()
+  return { fase: 'fim' as const, acertos: r.acertos, total: r.total, tempoMs: r.tempoMs, motivo }
+}
+
+function perguntaDe(tv: Tentativa, perguntas: Pergunta[], segundos: number) {
+  const q = perguntas[tv.ordem[tv.indice]]
+  return {
+    fase: 'pergunta' as const, indice: tv.indice, total: tv.ordem.length, texto: q.texto, opcoes: q.opcoes,
+    segundos, restanteMs: Math.max(0, segundos * 1000 - (Date.now() - tv.servidaEm)),
+  }
+}
+
+async function lerQuiz(sid: string) {
+  const s = await db.collection('sorteios').doc(sid).get()
+  if (!s.exists || s.get('modelo') !== 'quiz') throw new HttpsError('not-found', 'Quiz não encontrado.')
+  const perguntas = ((await s.ref.collection('privado').doc('quiz').get()).get('perguntas') ?? []) as Pergunta[]
+  return { s, perguntas, segundos: Number(s.get('quiz.segundosPorPergunta') ?? 15) }
+}
+
+export const iniciarQuiz = onCall<{ sorteioId: string }>(async (req) => {
+  const uid = exigirLogin(req)
+  const sid = String(req.data?.sorteioId ?? '')
+  const { s, perguntas, segundos } = await lerQuiz(sid)
+  if (s.get('status') !== 'aberto') throw new HttpsError('failed-precondition', 'O quiz não está aberto agora.')
+  const fechaEm = s.get('quiz.fechaEm')
+  if (fechaEm && Date.now() > Number(fechaEm?.toMillis?.() ?? fechaEm)) throw new HttpsError('failed-precondition', 'O tempo do quiz acabou.')
+  if (!(await s.ref.collection('participacoes').doc(uid).get()).exists) throw new HttpsError('failed-precondition', 'Faça a inscrição primeiro.')
+  if (!perguntas.length) throw new HttpsError('failed-precondition', 'O quiz ainda não tem perguntas.')
+
+  const tref = s.ref.collection('tentativas').doc(uid)
+  // Só uma tentativa por pessoa: a transação impede abrir duas ao mesmo tempo.
+  const nova = await db.runTransaction(async (tx) => {
+    const antiga = await tx.get(tref)
+    if (antiga.exists) return null
+    const idx = perguntas.map((_, i) => i)
+    for (let i = idx.length - 1; i > 0; i--) { const j = randomInt(i + 1); [idx[i], idx[j]] = [idx[j], idx[i]] }
+    const total = Math.min(Number(s.get('quiz.totalPerguntas') ?? 5), perguntas.length)
+    const tv: Tentativa = { ordem: idx.slice(0, total), indice: 0, acertos: 0, iniciadoEm: Date.now(), servidaEm: Date.now(), andamento: true }
+    tx.create(tref, tv)
+    return tv
+  })
+  if (nova) return perguntaDe(nova, perguntas, segundos)
+
+  // Já tinha começado antes: se ainda estava em andamento, conta como "saiu da página".
+  const tv = (await tref.get()).data() as Tentativa
+  if (tv.andamento) await finalizarQuiz(sid, uid, tv, 'saiu')
+  const r = (await s.ref.collection('ranking').doc(uid).get()).data()
+  return { fase: 'fim', acertos: r?.acertos ?? 0, total: r?.total ?? 0, tempoMs: r?.tempoMs ?? 0, motivo: 'ja-respondeu' }
+})
+
+export const responderQuiz = onCall<{ sorteioId: string; opcao: number | null }>(async (req) => {
+  const uid = exigirLogin(req)
+  const sid = String(req.data?.sorteioId ?? '')
+  const opcao = typeof req.data?.opcao === 'number' ? req.data.opcao : null
+  const { perguntas, segundos } = await lerQuiz(sid)
+  const tref = db.collection('sorteios').doc(sid).collection('tentativas').doc(uid)
+  const snap = await tref.get()
+  const tv = snap.data() as Tentativa | undefined
+  if (!tv || !tv.andamento) return { fase: 'fim', acertos: tv?.acertos ?? 0, total: tv?.ordem.length ?? 0, tempoMs: 0, motivo: 'ja-respondeu' }
+  const passou = Date.now() - tv.servidaEm
+  if (passou > segundos * 1000 + FOLGA_MS) return finalizarQuiz(sid, uid, tv, 'tempo')
+  const q = perguntas[tv.ordem[tv.indice]]
+  if (opcao !== null && q && opcao === q.correta && passou <= segundos * 1000 + 1500) tv.acertos++
+  tv.indice++
+  if (tv.indice >= tv.ordem.length) return finalizarQuiz(sid, uid, tv, 'concluiu')
+  tv.servidaEm = Date.now()
+  await tref.set(tv)
+  return perguntaDe(tv, perguntas, segundos)
+})
+
+/** Chamado quando a pessoa sai da aba ou da página: o quiz fecha e não reabre. */
+export const abandonarQuiz = onCall<{ sorteioId: string }>(async (req) => {
+  const uid = exigirLogin(req)
+  const sid = String(req.data?.sorteioId ?? '')
+  const tref = db.collection('sorteios').doc(sid).collection('tentativas').doc(uid)
+  const tv = (await tref.get()).data() as Tentativa | undefined
+  if (tv?.andamento) await finalizarQuiz(sid, uid, tv, 'saiu')
+  return { ok: true }
 })
 
 // ---------------------------------------------------------------- Filtro de recados
@@ -86,9 +221,9 @@ const normalizar = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 export const filtrarRecado = onDocumentCreated('recados/{id}', async (ev) => {
   const d = ev.data?.data()
   if (!d) return
-  const t = normalizar(`${d.texto} ${d.nome}`)
+  const t = normalizar(`${d.texto} ${d.nome} ${d.musica?.titulo ?? ''} ${d.musica?.artista ?? ''}`)
   const palavrao = PROIBIDAS.some((p) => new RegExp(`\\b${normalizar(p)}\\b`).test(t))
-  if (palavrao || TELEFONE.test(d.texto)) await ev.data!.ref.update({ status: 'suspeito' })
+  if (palavrao || TELEFONE.test(d.texto ?? '')) await ev.data!.ref.update({ status: 'suspeito' })
 })
 
 // ---------------------------------------------------------------- Instagram

@@ -11,6 +11,10 @@ service cloud.firestore {
     function dono(d) { return logado() && d.uid == request.auth.uid; }
     function texto(v, max) { return v is string && v.size() <= max; }
     function soCampos(lista) { return request.resource.data.keys().hasOnly(lista); }
+    function musicaValida(m) {
+      return m == null || (m is map && m.keys().hasOnly(['titulo', 'artista'])
+        && texto(m.titulo, 80) && m.titulo.size() > 0 && texto(m.artista, 60));
+    }
     function soMudou(lista) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(lista); }
 
     // Limite de frequência: o documento só pode ser criado junto com a atualização de
@@ -34,41 +38,22 @@ service cloud.firestore {
     match /config/instagram { allow read: if true; allow write: if false; }
     match /privado/{doc=**} { allow read, write: if false; }
 
-    match /programacao/{id} { allow read: if true; allow write: if moderador(); }
-    match /musicas/{id} { allow read: if true; allow write: if moderador(); }
-
-    match /pedidos/{id} {
-      allow read: if resource.data.status in ['aprovado', 'tocou'] || dono(resource.data) || equipe();
-      allow create: if logado()
-        && soCampos(['uid', 'musicaId', 'titulo', 'artista', 'nome', 'clube', 'dedicatoria', 'status', 'votos', 'criadoEm', 'tocouEm'])
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.status == 'pendente' && request.resource.data.votos == 1
-        && request.resource.data.criadoEm == request.time && request.resource.data.tocouEm == null
-        && texto(request.resource.data.titulo, 80) && request.resource.data.titulo.size() > 0
-        && texto(request.resource.data.artista, 60) && texto(request.resource.data.nome, 40)
-        && texto(request.resource.data.clube, 40) && texto(request.resource.data.dedicatoria, 200)
-        && (request.resource.data.musicaId == null || request.resource.data.musicaId is string)
-        && dentroDoLimite('ultimoEnvio', 30);
-      allow update: if equipe() && soMudou(['status', 'tocouEm', 'votos']);
-      allow delete: if moderador();
-
-      // Um voto ("Também quero") por pessoa. A contagem é feita pelo servidor.
-      match /votos/{uid} {
-        allow read: if logado() && request.auth.uid == uid;
-        allow create: if logado() && request.auth.uid == uid && soCampos(['em']) && request.resource.data.em == request.time;
-      }
-    }
+    // Convites para a equipe: só administradores veem e criam. Quem usa o link passa pelo servidor.
+    match /convites/{token} { allow read, write: if papel() == 'admin'; }
 
     match /recados/{id} {
       allow read: if resource.data.status == 'lido' || dono(resource.data) || equipe();
       allow create: if logado()
-        && soCampos(['uid', 'tipo', 'nome', 'clube', 'cidade', 'pais', 'texto', 'status', 'criadoEm', 'lidoEm'])
+        && soCampos(['uid', 'tipo', 'nome', 'clube', 'cidade', 'pais', 'texto', 'musica', 'status', 'criadoEm', 'lidoEm'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.status == 'pendente' && request.resource.data.criadoEm == request.time && request.resource.data.lidoEm == null
         && request.resource.data.tipo in ['recado', 'oracao', 'aniversario', 'dedicatoria', 'achados']
         && texto(request.resource.data.nome, 40) && request.resource.data.nome.size() > 0
         && texto(request.resource.data.clube, 40) && texto(request.resource.data.cidade, 40) && texto(request.resource.data.pais, 30)
-        && texto(request.resource.data.texto, 400) && request.resource.data.texto.size() > 0
+        && texto(request.resource.data.texto, 400)
+        && musicaValida(request.resource.data.musica)
+        // Precisa ter texto ou indicação de música.
+        && (request.resource.data.texto.size() > 0 || request.resource.data.musica != null)
         && dentroDoLimite('ultimoEnvio', 30);
       allow update: if equipe() && soMudou(['status', 'lidoEm']);
       allow delete: if moderador();
@@ -77,14 +62,17 @@ service cloud.firestore {
     match /fotos/{id} {
       allow read: if resource.data.status == 'aprovada' || dono(resource.data) || equipe();
       allow create: if logado()
-        && soCampos(['uid', 'nome', 'instagram', 'legenda', 'url', 'caminho', 'status', 'criadoEm'])
+        && soCampos(['uid', 'nome', 'clube', 'cidade', 'pais', 'instagram', 'legenda', 'url', 'caminho', 'status', 'naTela', 'criadoEm'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.status == 'pendente' && request.resource.data.criadoEm == request.time
         && request.resource.data.caminho.matches('fotos/' + request.auth.uid + '/.*')
-        && texto(request.resource.data.nome, 40) && texto(request.resource.data.instagram, 30) && texto(request.resource.data.legenda, 140)
+        && request.resource.data.naTela == false
+        && texto(request.resource.data.nome, 40) && request.resource.data.nome.size() > 0
+        && texto(request.resource.data.clube, 40) && texto(request.resource.data.cidade, 40) && texto(request.resource.data.pais, 30)
+        && texto(request.resource.data.instagram, 30) && texto(request.resource.data.legenda, 140)
         && texto(request.resource.data.url, 600)
         && dentroDoLimite('ultimaFoto', 4);
-      allow update: if moderador() && soMudou(['status']);
+      allow update: if moderador() && soMudou(['status', 'naTela']);
       allow delete: if moderador();
     }
 
@@ -99,17 +87,28 @@ service cloud.firestore {
         allow read: if (logado() && request.auth.uid == uid) || equipe();
         allow create: if logado() && request.auth.uid == uid
           && get(/databases/$(database)/documents/sorteios/$(sid)).data.status == 'aberto'
-          && soCampos(['uid', 'sorteioId', 'nome', 'clube', 'instagram', 'semInstagram', 'checks', 'comentarioConfirmado', 'codigo', 'status', 'premioRetirado', 'criadoEm'])
+          && soCampos(['uid', 'sorteioId', 'nome', 'clube', 'cidade', 'pais', 'instagram', 'semInstagram', 'checks', 'comentarioConfirmado', 'codigo', 'resposta', 'fotoUrl', 'fotoCaminho', 'status', 'premioRetirado', 'criadoEm'])
           && request.resource.data.uid == uid && request.resource.data.sorteioId == sid
           && request.resource.data.status == 'inscrito' && request.resource.data.premioRetirado == false
           && request.resource.data.comentarioConfirmado == false && request.resource.data.criadoEm == request.time
           && texto(request.resource.data.nome, 40) && request.resource.data.nome.size() > 0
           && texto(request.resource.data.clube, 40) && texto(request.resource.data.instagram, 30)
+          && texto(request.resource.data.cidade, 40) && texto(request.resource.data.pais, 30)
+          && texto(request.resource.data.resposta, 300) && texto(request.resource.data.fotoUrl, 600)
+          && (request.resource.data.fotoCaminho == '' || request.resource.data.fotoCaminho.matches('fotos/' + uid + '/.*'))
           && request.resource.data.codigo is string && request.resource.data.codigo.size() >= 12
           && request.resource.data.semInstagram is bool;
         allow update: if equipe() && soMudou(['status', 'premioRetirado']);
         allow delete: if moderador();
       }
+
+      // Quiz: as perguntas com a resposta certa só a equipe lê.
+      match /privado/{doc=**} { allow read, write: if equipe(); }
+      // Ranking público, escrito só pelo servidor.
+      match /ranking/{uid} { allow read: if true; allow write: if false; }
+      // Andamento de cada pessoa no quiz: só o servidor.
+      match /tentativas/{uid} { allow read, write: if false; }
+      match /log/{id} { allow read: if equipe(); allow write: if false; }
     }
   }
 }

@@ -1,104 +1,74 @@
-import { useState } from 'react'
+import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, Check, Headphones, Loader2, Pause, Play, Plus } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, CalendarClock, Loader2, MapPin, Pause, Play, X } from 'lucide-react'
 import { api } from '../../shared/backend'
 import { useAssinar, useConfig, useInstagram } from '../../shared/hooks'
-import { AoVivoPonto, Formas, IconeInstagram, Progresso, Vazio } from '../../shared/ui/base'
+import { AoVivoPonto, Formas, IconeInstagram, Progresso } from '../../shared/ui/base'
 import { LOGOS_CATAU, urlCampori } from '../../shared/ui/marcas'
-import type { Foto, Pedido } from '../../shared/tipos'
+import { origem, type Foto } from '../../shared/tipos'
 import { formatarNumero } from '../../shared/util'
 import { useT } from '../i18n'
 import { usePlayer } from './player'
 
-/** Cartão principal: o que está no ar agora. */
-export function CartaoNoAr({ compacto = false }: { compacto?: boolean }) {
+/**
+ * Cartão do topo. No ar pelo YouTube: o player fica aqui dentro.
+ * Fora do ar: versão compacta, com a próxima transmissão.
+ */
+export function CartaoNoAr() {
   const { t } = useT()
   const config = useConfig()
   const player = usePlayer()
-  const noAr = config.aoVivo.modo !== 'off'
-  const ta = config.tocandoAgora
-  return (
-    <section className="relative overflow-hidden rounded-3xl bg-[#111] p-5 text-white ring-1 ring-white/5 dark:bg-superficie">
-      <Formas className="pointer-events-none absolute -right-6 -top-6 h-40 w-40 sm:h-52 sm:w-52" />
-      <div className="relative">
-        <div className="flex items-center gap-2">
-          {noAr ? <AoVivoPonto texto={t('noArAgora')} /> : <span className="rounded-md bg-white/10 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white/70">{t('foraDoAr')}</span>}
+  const { modo, youtubeId, proxima } = config.aoVivo
+  const { nome, locutor } = config.programa
+
+  if (modo === 'youtube' && youtubeId) {
+    return (
+      <section className="palco overflow-hidden rounded-[28px] bg-[#0B0B0C] text-white">
+        <div className="flex items-center gap-3 px-5 py-3.5">
+          <AoVivoPonto texto={t('noArAgora')} />
+          <p className="min-w-0 flex-1 truncate font-display font-bold">{nome || 'Rádio Perfil Jovem'}{locutor && <span className="font-normal text-white/60"> · {t('com')} {locutor}</span>}</p>
         </div>
-        <h1 className="mt-4 max-w-[14ch] font-display text-[1.9rem] font-black uppercase leading-[0.95] sm:text-4xl" style={{ fontStretch: '122%' }}>
-          {config.programa.nome || 'Rádio Perfil Jovem'}
-        </h1>
-        {config.programa.locutor && <p className="mt-1.5 text-sm text-white/70">{t('com')} <b className="text-white">{config.programa.locutor}</b></p>}
+        <div className="relative aspect-video w-full bg-black">
+          <iframe
+            className="absolute inset-0 h-full w-full"
+            src={`https://www.youtube-nocookie.com/embed/${youtubeId}?autoplay=0&rel=0&modestbranding=1&playsinline=1`}
+            title={`${nome} — ao vivo`}
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            allowFullScreen
+          />
+        </div>
+      </section>
+    )
+  }
 
-        {ta.titulo && (
-          <div className="mt-5 flex items-center gap-3 border-t border-white/10 pt-4">
-            <Headphones size={18} className="flex-none text-sol" />
-            <p className="min-w-0 truncate text-sm">
-              <span className="text-white/60">{t('tocando')}: </span>
-              <b>{ta.titulo}</b>{ta.artista && <span className="text-white/70"> · {ta.artista}</span>}
-            </p>
-          </div>
-        )}
+  if (modo === 'audio' && config.aoVivo.audioUrl) {
+    return (
+      <section className="palco relative overflow-hidden rounded-[28px] bg-[#0B0B0C] p-5 text-white">
+        <Formas className="pointer-events-none absolute -right-6 -top-6 h-40 w-40" />
+        <div className="relative">
+          <AoVivoPonto texto={t('noArAgora')} />
+          <h1 className="mt-4 max-w-[14ch] font-display text-[1.9rem] font-black uppercase leading-[0.95] sm:text-4xl" style={{ fontStretch: '122%' }}>{nome || 'Rádio Perfil Jovem'}</h1>
+          {locutor && <p className="mt-1.5 text-sm text-white/70">{t('com')} <b className="text-white">{locutor}</b></p>}
+          <button onClick={player.alternar} className="btn-sol mt-5">
+            {player.carregando ? <Loader2 size={18} className="animate-spin" /> : player.tocando ? <Pause size={18} /> : <Play size={18} />}
+            {player.tocando ? t('pause') : t('ouvir')}
+          </button>
+        </div>
+      </section>
+    )
+  }
 
-        {!compacto && (
-          <div className="mt-5 flex flex-wrap gap-2">
-            {config.aoVivo.modo === 'audio' ? (
-              <button onClick={player.alternar} className="btn-sol">
-                {player.carregando ? <Loader2 size={18} className="animate-spin" /> : player.tocando ? <Pause size={18} /> : <Play size={18} />}
-                {player.tocando ? t('pause') : t('ouvir')}
-              </button>
-            ) : (
-              <Link to="/ao-vivo" className={noAr ? 'btn-sol' : 'btn border border-white/20 text-white hover:bg-white/10'}>
-                <Play size={18} /> {noAr ? t('ouvir') : t('programacao')}
-              </Link>
-            )}
-          </div>
-        )}
+  // Fora do ar: cartão pequeno.
+  return (
+    <section className="palco relative flex items-center gap-4 overflow-hidden rounded-3xl bg-[#0B0B0C] px-5 py-4 text-white">
+      <Formas className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 opacity-70" />
+      <div className="relative min-w-0 flex-1">
+        <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white/70">{t('foraDoAr')}</span>
+        {proxima ? (
+          <p className="mt-2 flex items-center gap-2 text-sm"><CalendarClock size={16} className="flex-none text-sol" /><span className="text-white/65">{t('proxima')}:</span> <b className="truncate">{proxima}</b></p>
+        ) : <p className="mt-2 text-sm text-white/70">{t('voltamJa')}</p>}
       </div>
     </section>
-  )
-}
-
-function votados(): string[] { try { return JSON.parse(localStorage.getItem('rpj-votos') ?? '[]') } catch { return [] } }
-
-export function useVotar() {
-  const [meus, setMeus] = useState<string[]>(votados)
-  async function votar(id: string) {
-    if (meus.includes(id)) return
-    const novo = [...meus, id]
-    setMeus(novo)
-    localStorage.setItem('rpj-votos', JSON.stringify(novo))
-    await api.votarPedido(id).catch(() => undefined)
-  }
-  return { meus, votar }
-}
-
-/** Lista "Próximas músicas" com o botão "Também quero". */
-export function Fila({ max = 5 }: { max?: number }) {
-  const { t } = useT()
-  const fila = useAssinar<Pedido[]>((cb) => api.observarFila(cb), [], [])
-  const { meus, votar } = useVotar()
-  if (!fila.length) return <Vazio titulo={t('filaVazia')} />
-  return (
-    <ol className="divide-y divide-linha overflow-hidden rounded-2xl border border-linha bg-superficie">
-      {fila.slice(0, max).map((p, i) => {
-        const votou = meus.includes(p.id)
-        return (
-          <li key={p.id} className="flex items-center gap-3 px-4 py-3">
-            <span className={`w-6 flex-none font-display text-lg font-black ${i === 0 ? 'text-radio' : 'text-suave'}`}>{i + 1}</span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">{p.titulo}</p>
-              <p className="truncate text-xs text-suave">{p.artista}{p.clube && ` · ${p.clube}`}</p>
-            </div>
-            <button onClick={() => votar(p.id)} disabled={votou}
-              className={`flex flex-none items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${votou ? 'bg-sol/20 text-tinta' : 'border border-linha hover:border-ambar'}`}
-              aria-label={`${t('tambemQuero')}: ${p.titulo}`}>
-              {votou ? <Check size={14} /> : <Plus size={14} />}
-              <span className="tabular-nums">{p.votos}</span>
-            </button>
-          </li>
-        )
-      })}
-    </ol>
   )
 }
 
@@ -131,8 +101,8 @@ export function CartaoMeta() {
   )
 }
 
-/** Faixa horizontal com as fotos aprovadas. */
-export function Mural() {
+/** Prévia do mural na página inicial: 6 fotos e o link para o mural completo. */
+export function MuralPrevia() {
   const { t } = useT()
   const fotos = useAssinar<Foto[]>((cb) => api.observarFotosAprovadas(cb), [], [])
   if (!fotos.length) {
@@ -143,16 +113,41 @@ export function Mural() {
     )
   }
   return (
-    <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none]">
-      {fotos.map((f) => (
-        <figure key={f.id} className="relative aspect-[4/5] w-[68%] max-w-[260px] flex-none snap-start overflow-hidden rounded-2xl bg-elevado">
-          <img src={f.url} alt={f.legenda || `Foto de ${f.nome}`} loading="lazy" className="h-full w-full object-cover" />
-          <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-3 pt-10 text-white">
-            <b className="block text-sm">{f.nome}</b>
-            {f.instagram && <span className="text-xs text-sol">@{f.instagram}</span>}
-          </figcaption>
-        </figure>
-      ))}
+    <div>
+      <div className="grid grid-cols-3 gap-1.5 overflow-hidden rounded-3xl">
+        {fotos.slice(0, 6).map((f, i) => (
+          <Link key={f.id} to="/mural" className={`relative block overflow-hidden bg-elevado ${i === 0 ? 'col-span-2 row-span-2 aspect-square' : 'aspect-square'}`}>
+            <img src={f.url} alt={f.legenda || `Foto de ${f.nome}`} loading="lazy" className="h-full w-full object-cover transition duration-500 hover:scale-105" />
+          </Link>
+        ))}
+      </div>
+      <Link to="/mural" className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-suave hover:text-tinta">{t('verMural')} <ArrowRight size={15} /></Link>
+    </div>
+  )
+}
+
+/** Foto ampliada (mural). */
+export function Ampliada({ foto, onFechar }: { foto: Foto; onFechar: () => void }) {
+  const { t } = useT()
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => e.key === 'Escape' && onFechar()
+    window.addEventListener('keydown', f)
+    document.body.style.overflow = 'hidden'
+    return () => { window.removeEventListener('keydown', f); document.body.style.overflow = '' }
+  }, [onFechar])
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-black/95 text-white" role="dialog" aria-modal="true" aria-label={`Foto de ${foto.nome}`} onClick={onFechar}>
+      <div className="flex justify-end p-3">
+        <button className="grid h-11 w-11 place-items-center rounded-full bg-white/10" aria-label={t('fechar')}><X size={22} /></button>
+      </div>
+      <div className="flex min-h-0 flex-1 items-center justify-center px-3">
+        <img src={foto.url} alt={foto.legenda || ''} className="max-h-full max-w-full rounded-xl object-contain" onClick={(e) => e.stopPropagation()} />
+      </div>
+      <div className="p-5 pb-[calc(20px+env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
+        {foto.legenda && <p className="text-lg font-semibold">{foto.legenda}</p>}
+        <p className="mt-1"><b>{foto.nome}</b>{foto.instagram && <span className="text-sol"> @{foto.instagram}</span>}</p>
+        {origem(foto) && <p className="mt-0.5 flex items-center gap-1.5 text-sm text-white/70"><MapPin size={14} /> {origem(foto)}</p>}
+      </div>
     </div>
   )
 }

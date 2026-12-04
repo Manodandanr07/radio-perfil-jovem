@@ -1,38 +1,36 @@
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
-import { CalendarClock, Camera, Gift, Image, MessageSquareText, Music2, RadioTower, Users } from 'lucide-react'
+import { Camera, Gift, Image, Megaphone, MessageSquareText, MonitorPlay, RadioTower, Users } from 'lucide-react'
 import { IconeInstagram as Instagram } from '../../shared/ui/base'
 import { api } from '../../shared/backend'
 import { useAssinar } from '../../shared/hooks'
-import type { Equipe, Foto, Pedido, Recado } from '../../shared/tipos'
+import type { Equipe, Foto, Recado } from '../../shared/tipos'
 import { Contador } from '../ui'
 import { ModRecados } from '../mod/Recados'
-import { ModMusicas } from '../mod/Musicas'
 import { ModFotos } from '../mod/Fotos'
 import { ModSorteios } from '../mod/Sorteios'
 import { ModAoVivo } from '../mod/AoVivo'
 import { ModInstagram } from '../mod/Instagram'
 import { ModAvisos } from '../mod/Avisos'
+import { ModTelao } from '../mod/Telao'
 import { ModMarcas } from '../mod/Marcas'
 import { ModEquipe } from '../mod/Equipe'
 
 /** Área completa da equipe de moderação: tudo que existe no app pode ser ajustado aqui. */
 export function Moderacao({ equipe }: { equipe: Equipe }) {
   const recados = useAssinar<Recado[]>((cb) => api.observarRecadosEquipe(cb), [], [])
-  const pedidos = useAssinar<Pedido[]>((cb) => api.observarPedidosEquipe(cb), [], [])
   const fotos = useAssinar<Foto[]>((cb) => api.observarFotosEquipe(cb), [], [])
   const pend = {
     recados: recados.filter((r) => r.status === 'pendente' || r.status === 'suspeito').length,
-    musicas: pedidos.filter((p) => p.status === 'pendente').length,
     fotos: fotos.filter((f) => f.status === 'pendente').length,
   }
   const itens = [
-    { to: 'recados', rotulo: 'Recados', icone: MessageSquareText, n: pend.recados },
-    { to: 'musicas', rotulo: 'Músicas', icone: Music2, n: pend.musicas },
+    { to: 'recados', rotulo: 'Recados e músicas', icone: MessageSquareText, n: pend.recados },
     { to: 'fotos', rotulo: 'Fotos', icone: Camera, n: pend.fotos },
     { to: 'sorteios', rotulo: 'Concursos', icone: Gift, n: 0 },
-    { to: 'ao-vivo', rotulo: 'Ao vivo', icone: RadioTower, n: 0 },
+    { to: 'telao', rotulo: 'Telão', icone: MonitorPlay, n: 0 },
+    { to: 'ao-vivo', rotulo: 'Transmissão', icone: RadioTower, n: 0 },
     { to: 'instagram', rotulo: 'Instagram e meta', icone: Instagram, n: 0 },
-    { to: 'avisos', rotulo: 'Avisos e programação', icone: CalendarClock, n: 0 },
+    { to: 'avisos', rotulo: 'Aviso no app', icone: Megaphone, n: 0 },
     { to: 'marcas', rotulo: 'Marcas', icone: Image, n: 0 },
     ...(equipe.papel === 'admin' ? [{ to: 'equipe', rotulo: 'Equipe', icone: Users, n: 0 }] : []),
   ]
@@ -53,9 +51,9 @@ export function Moderacao({ equipe }: { equipe: Equipe }) {
         <Routes>
           <Route index element={<Navigate to="recados" replace />} />
           <Route path="recados" element={<ModRecados recados={recados} />} />
-          <Route path="musicas" element={<ModMusicas pedidos={pedidos} />} />
           <Route path="fotos" element={<ModFotos fotos={fotos} />} />
           <Route path="sorteios" element={<ModSorteios />} />
+          <Route path="telao" element={<ModTelao />} />
           <Route path="ao-vivo" element={<ModAoVivo />} />
           <Route path="instagram" element={<ModInstagram equipe={equipe} />} />
           <Route path="avisos" element={<ModAvisos />} />

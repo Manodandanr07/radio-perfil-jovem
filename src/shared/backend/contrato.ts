@@ -1,20 +1,22 @@
 import type {
-  ConfigApp, Equipe, Foto, InstagramPublico, ItemProgramacao, Musica, Papel, Participacao, Pedido, Recado,
-  Sorteio, StatusParticipacao, TipoRecado,
+  ConfigApp, Convite, Equipe, EstadoQuiz, Foto, InstagramPublico, Papel, Participacao, PerguntaQuiz, Recado, Remetente,
+  ResultadoQuiz, Sorteio, StatusParticipacao, TipoRecado,
 } from '../tipos'
 
 export type Cancelar = () => void
-export type Parcial<T> = { [K in keyof T]?: T[K] extends object ? Parcial<T[K]> : T[K] }
+export type Parcial<T> = { [K in keyof T]?: T[K] extends unknown[] ? T[K] : T[K] extends object ? Parcial<T[K]> : T[K] }
 
-export interface NovoPedido { musicaId: string | null; titulo: string; artista: string; nome: string; clube: string; dedicatoria: string }
-export interface NovoRecado { tipo: TipoRecado; nome: string; clube: string; cidade: string; pais: string; texto: string }
-export interface NovaFoto { nome: string; instagram: string; legenda: string }
+export interface NovoRecado extends Remetente { tipo: TipoRecado; texto: string; musica: Recado['musica'] }
+export interface NovaFoto extends Remetente { instagram: string; legenda: string }
 export interface NovaParticipacao {
   nome: string
   clube: string
+  cidade: string
+  pais: string
   instagram: string
   semInstagram: boolean
   checks: Participacao['checks']
+  resposta: string
 }
 
 /**
@@ -30,27 +32,19 @@ export interface Backend {
   entrarEquipe(email: string, senha: string): Promise<void>
   sairEquipe(): Promise<void>
   definirPapel(email: string, papel: Papel | null): Promise<void>
+  criarConvite(papel: Papel, horas: number, maxUsos: number): Promise<Convite>
+  observarConvites(cb: (c: Convite[]) => void): Cancelar
+  revogarConvite(id: string): Promise<void>
+  aceitarConvite(token: string, dados: { nome: string; email: string; senha: string }): Promise<void>
 
-  // Configuração geral (ao vivo, tocando agora, meta, avisos, marcas)
+  // Configuração geral (ao vivo, meta, avisos, marcas, telão)
   observarConfig(cb: (c: ConfigApp) => void): Cancelar
   salvarConfig(patch: Parcial<ConfigApp>): Promise<void>
   observarInstagram(cb: (i: InstagramPublico) => void): Cancelar
   salvarTokenInstagram(conta: 'radio' | 'catau', token: string): Promise<void>
   enviarArquivoMarca(arquivo: File, nome: string): Promise<string>
 
-  // Músicas
-  observarCatalogo(cb: (m: Musica[]) => void): Cancelar
-  importarCatalogo(lista: Omit<Musica, 'id'>[]): Promise<number>
-  removerMusica(id: string): Promise<void>
-  criarPedido(p: NovoPedido): Promise<void>
-  votarPedido(id: string): Promise<void>
-  observarFila(cb: (p: Pedido[]) => void): Cancelar
-  observarTocadas(cb: (p: Pedido[]) => void): Cancelar
-  observarMeusPedidos(cb: (p: Pedido[]) => void): Cancelar
-  observarPedidosEquipe(cb: (p: Pedido[]) => void): Cancelar
-  atualizarPedido(id: string, patch: Partial<Pedido>): Promise<void>
-
-  // Recados
+  // Recados (com indicação de música opcional)
   criarRecado(r: NovoRecado): Promise<void>
   observarMeusRecados(cb: (r: Recado[]) => void): Cancelar
   observarRecadosLidos(cb: (r: Recado[]) => void): Cancelar
@@ -60,14 +54,15 @@ export interface Backend {
   // Fotos
   enviarFoto(arquivo: File, dados: NovaFoto): Promise<void>
   observarFotosAprovadas(cb: (f: Foto[]) => void): Cancelar
+  observarMinhasFotos(cb: (f: Foto[]) => void): Cancelar
   observarFotosEquipe(cb: (f: Foto[]) => void): Cancelar
   atualizarFoto(id: string, patch: Partial<Foto>): Promise<void>
   removerFoto(foto: Foto): Promise<void>
 
-  // Sorteios (concurso cultural)
+  // Concursos
   observarSorteios(cb: (s: Sorteio[]) => void, incluirRascunhos?: boolean): Cancelar
   salvarSorteio(s: Partial<Sorteio>): Promise<string>
-  participar(sorteioId: string, dados: NovaParticipacao): Promise<void>
+  participar(sorteioId: string, dados: NovaParticipacao, foto?: File): Promise<void>
   observarMinhaParticipacao(sorteioId: string, cb: (p: Participacao | null) => void): Cancelar
   observarParticipacoes(sorteioId: string, cb: (p: Participacao[]) => void): Cancelar
   chamarCandidato(sorteioId: string): Promise<Participacao | null>
@@ -75,10 +70,14 @@ export interface Backend {
   marcarRetirado(sorteioId: string, uid: string, retirado: boolean): Promise<void>
   buscarPorQr(texto: string): Promise<{ sorteio: Sorteio; participacao: Participacao } | null>
 
-  // Programação
-  observarProgramacao(cb: (i: ItemProgramacao[]) => void): Cancelar
-  salvarItemProgramacao(i: Partial<ItemProgramacao>): Promise<void>
-  removerItemProgramacao(id: string): Promise<void>
+  // Quiz (as respostas certas ficam só no servidor)
+  lerPerguntasQuiz(sorteioId: string): Promise<PerguntaQuiz[]>
+  salvarPerguntasQuiz(sorteioId: string, perguntas: PerguntaQuiz[]): Promise<void>
+  iniciarQuiz(sorteioId: string): Promise<EstadoQuiz>
+  responderQuiz(sorteioId: string, opcao: number | null): Promise<EstadoQuiz>
+  abandonarQuiz(sorteioId: string): void
+  observarRanking(sorteioId: string, cb: (r: ResultadoQuiz[]) => void): Cancelar
+  observarMeuResultado(sorteioId: string, cb: (r: ResultadoQuiz | null) => void): Cancelar
 }
 
 export const textoQr = (sorteioId: string, uid: string, codigo: string) => `RPJ1:${sorteioId}:${uid}:${codigo}`
@@ -101,4 +100,14 @@ export function mesclar<T>(base: T, patch: unknown): T {
     out[k] = v && typeof v === 'object' && !Array.isArray(v) ? mesclar(out[k] ?? {}, v) : v
   }
   return out as T
+}
+
+/** Ranking do quiz: mais acertos primeiro; empate, quem foi mais rápido. */
+export const ordenarRanking = (r: ResultadoQuiz[]) => [...r].sort((a, b) => b.acertos - a.acertos || a.tempoMs - b.tempoMs)
+
+/** Embaralha (Fisher–Yates). */
+export function embaralhar<T>(lista: T[]): T[] {
+  const a = [...lista]
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] }
+  return a
 }

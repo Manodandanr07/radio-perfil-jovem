@@ -1,6 +1,5 @@
 {
   "indexes": [
-    { "collectionGroup": "pedidos", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "tocouEm", "order": "DESCENDING" }] },
     { "collectionGroup": "recados", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "lidoEm", "order": "DESCENDING" }] },
     { "collectionGroup": "fotos", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "criadoEm", "order": "DESCENDING" }] }
   ],
